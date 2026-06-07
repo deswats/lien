@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Alien Zap Mobile</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent; /* Removes flash on tap */
+        }
+        
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0d0221;
+            color: #00ffcc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+            /* Accounts for modern phone notches */
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+
+        #ui {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 20px;
+            font-size: 20px;
+            font-weight: bold;
+            text-shadow: 0 0 8px #00ffcc;
+            background: rgba(15, 5, 29, 0.8);
+            border-bottom: 2px solid #00ffcc;
+            z-index: 10;
+        }
+
+        #game-container {
+            position: relative;
+            flex-grow: 1; /* Takes up all remaining screen space */
+            background: radial-gradient(circle, #241442 0%, #0f051d 100%);
+            overflow: hidden;
+        }
+
+        #alien {
+            position: absolute;
+            width: 75px;
+            height: 75px;
+            font-size: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: none; /* Prevents default mobile scrolling gestures */
+            transform: translate3d(0,0,0); /* Forces GPU acceleration on mobile */
+            will-change: left, top;
+        }
+
+        /* Fun haptic visual feedback when tapped */
+        #alien:active {
+            transform: scale(1.3) rotate(15deg);
+            transition: transform 0.05s ease-out;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <div>SCORE: <span id="score">0</span></div>
+        <div>ZAP! 👽</div>
+    </div>
+
+    <div id="game-container">
+        <div id="alien">👽</div>
+    </div>
+
+    <script>
+        const alien = document.getElementById('alien');
+        const gameContainer = document.getElementById('game-container');
+        const scoreDisplay = document.getElementById('score');
+
+        let score = 0;
+        let posX, posY;
+        let speedX, speedY;
+        
+        // Mobile-friendly speeds
+        const baseSpeed = 2.5; 
+        const alienLooks = ['👽', '👾', '🛸', '👹', '👁️'];
+
+        // Web Audio engine Setup
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // Generate funny/squishy noises procedurally
+        function playFunnySound() {
+            initAudio();
+            if (!audioCtx) return;
+
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            // Random waveform for different characters of sound
+            const waves = ['triangle', 'sawtooth', 'square'];
+            osc.type = waves[Math.floor(Math.random() * waves.length)];
+
+            // Weird sound frequency slide ranges
+            const startFreq = Math.random() * 800 + 200; 
+            const endFreq = Math.random() * 1500 + 80;
+            
+            osc.frequency.setValueAtTime(startFreq, audioCtx.currentTime);
+            
+            if (Math.random() > 0.5) {
+                // Squelch / Laser drop
+                osc.frequency.exponentialRampToValueAtTime(endFreq, audioCtx.currentTime + 0.2);
+            } else {
+                // Spring / Boing effect
+                osc.frequency.linearRampToValueAtTime(startFreq * 1.5, audioCtx.currentTime + 0.08);
+                osc.frequency.linearRampToValueAtTime(startFreq * 0.3, audioCtx.currentTime + 0.2);
+            }
+
+            // Quick volume fade out so it sounds snappy
+            gainNode.gain.setValueAtTime(0.4, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.2);
+        }
+
+        // Initialize speeds & setup starting position based on actual screen size
+        function resetPositions() {
+            const containerWidth = gameContainer.clientWidth;
+            const containerHeight = gameContainer.clientHeight;
+            
+            posX = Math.random() * (containerWidth - 75);
+            posY = Math.random() * (containerHeight - 75);
+            
+            // Randomize starting directions
+            speedX = (Math.random() > 0.5 ? 1 : -1) * baseSpeed;
+            speedY = (Math.random() > 0.5 ? 1 : -1) * baseSpeed;
+        }
+
+        // Game engine movement loop
+        function update() {
+            const containerWidth = gameContainer.clientWidth;
+            const containerHeight = gameContainer.clientHeight;
+            const alienSize = 75;
+
+            posX += speedX;
+            posY += speedY;
+
+            // Handle bouncing off device screen boundaries
+            if (posX <= 0 || posX >= containerWidth - alienSize) {
+                speedX *= -1;
+                posX = Math.max(0, Math.min(posX, containerWidth - alienSize));
+            }
+            if (posY <= 0 || posY >= containerHeight - alienSize) {
+                speedY *= -1;
+                posY = Math.max(0, Math.min(posY, containerHeight - alienSize));
+            }
+
+            alien.style.left = posX + 'px';
+            alien.style.top = posY + 'px';
+
+            requestAnimationFrame(update);
+        }
+
+        // Tap/Touch handler optimized for smartphones (touchstart feels instant compared to 'click')
+        function handleZap(e) {
+            e.preventDefault(); // Disables zoom and double-tap delay behaviors
+            
+            score++;
+            scoreDisplay.textContent = score;
+
+            playFunnySound();
+
+            // Mutate alien appearance
+            alien.textContent = alienLooks[Math.floor(Math.random() * alienLooks.length)];
+
+            // Jump to a new screen coordinate on touch
+            posX = Math.random() * (gameContainer.clientWidth - 75);
+            posY = Math.random() * (gameContainer.clientHeight - 75);
+            
+            // Gradually speed up slightly with each success
+            speedX = (speedX > 0 ? 1 : -1) * (Math.abs(speedX) + 0.15);
+            speedY = (speedY > 0 ? 1 : -1) * (Math.abs(speedY) + 0.15);
+        }
+
+        // Listener for mobile touch and fallback for mouse
+        alien.addEventListener('touchstart', handleZap, { passive: false });
+        alien.addEventListener('mousedown', handleZap);
+
+        // Adjust settings when phone changes orientation
+        window.addEventListener('resize', resetPositions);
+
+        // Run game setup
+        resetPositions();
+        requestAnimationFrame(update);
+    </script>
+</body>
+</html>
